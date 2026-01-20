@@ -19,6 +19,9 @@ export function useRealtime(options: RealtimeOptions) {
   const wsRef = useRef<WebSocket | null>(null)
   const audioRecording = useRef<any[]>([])
   const conversationRecording = useRef<any[]>([])
+  // Track streaming transcripts for real-time subtitles
+  const currentUserTranscript = useRef<{ id: string; text: string } | null>(null)
+  const currentAssistantTranscript = useRef<{ id: string; text: string } | null>(null)
 
   const connect = useCallback(async () => {
     const config = await fetch('/api/config').then(r => r.json())
@@ -54,36 +57,104 @@ export function useRealtime(options: RealtimeOptions) {
             })
           }
           break
+        // Handle streaming user transcription (real-time subtitles)
+        case 'conversation.item.input_audio_transcription.delta':
+          if (msg.delta) {
+            if (!currentUserTranscript.current) {
+              currentUserTranscript.current = { id: crypto.randomUUID(), text: '' }
+            }
+            currentUserTranscript.current.text += msg.delta
+            const streamingUserMsg: Message = {
+              id: currentUserTranscript.current.id,
+              role: 'user',
+              content: currentUserTranscript.current.text,
+              timestamp: new Date(),
+            }
+            setMessages(prev => {
+              const existing = prev.findIndex(m => m.id === streamingUserMsg.id)
+              if (existing >= 0) {
+                const updated = [...prev]
+                updated[existing] = streamingUserMsg
+                return updated
+              }
+              return [...prev, streamingUserMsg]
+            })
+          }
+          break
         case 'conversation.item.input_audio_transcription.completed':
           if (msg.transcript) {
+            const finalUserId = currentUserTranscript.current?.id || crypto.randomUUID()
             const message: Message = {
-              id: crypto.randomUUID(),
+              id: finalUserId,
               role: 'user',
               content: msg.transcript,
               timestamp: new Date(),
             }
-            setMessages(prev => [...prev, message])
+            setMessages(prev => {
+              const existing = prev.findIndex(m => m.id === finalUserId)
+              if (existing >= 0) {
+                const updated = [...prev]
+                updated[existing] = message
+                return updated
+              }
+              return [...prev, message]
+            })
             conversationRecording.current.push({
               role: 'user',
               content: msg.transcript,
             })
             options.onTranscript?.('user', msg.transcript)
+            currentUserTranscript.current = null
+          }
+          break
+        // Handle streaming assistant transcription (real-time subtitles)
+        case 'response.audio_transcript.delta':
+          if (msg.delta) {
+            if (!currentAssistantTranscript.current) {
+              currentAssistantTranscript.current = { id: crypto.randomUUID(), text: '' }
+            }
+            currentAssistantTranscript.current.text += msg.delta
+            const streamingAssistantMsg: Message = {
+              id: currentAssistantTranscript.current.id,
+              role: 'assistant',
+              content: currentAssistantTranscript.current.text,
+              timestamp: new Date(),
+            }
+            setMessages(prev => {
+              const existing = prev.findIndex(m => m.id === streamingAssistantMsg.id)
+              if (existing >= 0) {
+                const updated = [...prev]
+                updated[existing] = streamingAssistantMsg
+                return updated
+              }
+              return [...prev, streamingAssistantMsg]
+            })
           }
           break
         case 'response.audio_transcript.done':
           if (msg.transcript) {
+            const finalAssistantId = currentAssistantTranscript.current?.id || crypto.randomUUID()
             const message: Message = {
-              id: crypto.randomUUID(),
+              id: finalAssistantId,
               role: 'assistant',
               content: msg.transcript,
               timestamp: new Date(),
             }
-            setMessages(prev => [...prev, message])
+            setMessages(prev => {
+              const existing = prev.findIndex(m => m.id === finalAssistantId)
+              if (existing >= 0) {
+                const updated = [...prev]
+                updated[existing] = message
+                return updated
+              }
+              return [...prev, message]
+            })
             conversationRecording.current.push({
               role: 'assistant',
               content: msg.transcript,
             })
             options.onTranscript?.('assistant', msg.transcript)
+            currentAssistantTranscript.current = null
           }
           break
       }

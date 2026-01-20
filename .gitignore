@@ -167,3 +167,30 @@ Thumbs.db
 .pytest_cache
 .azure
 static
+
+# Azure Developer CLI
+.azure/
+
+# Secrets and credentials - NEVER commit these
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+secrets/
+credentials/
+**/secrets.json
+**/appsettings.*.json
+!**/appsettings.Development.json.template
+
+# Azure specific
+.azd/
+azd-env/
+local.settings.json
+
+# Docker
+docker-compose.override.yml
+
+# Startup files with potential secrets
+backend/startup.sh
+backend/startup.txt

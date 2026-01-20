@@ -12,7 +12,7 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AssessmentPanel } from '../components/AssessmentPanel'
 import { ChatPanel } from '../components/ChatPanel'
 import { ScenarioList } from '../components/ScenarioList'
@@ -65,6 +65,8 @@ export default function App() {
   const [currentAgent, setCurrentAgent] = useState<string | null>(null)
   const [assessment, setAssessment] = useState<Assessment | null>(null)
   const [selectedScenarioData, setSelectedScenarioData] = useState<any>(null)
+  const [avatarReady, setAvatarReady] = useState(false)
+  const [preloadAgent, setPreloadAgent] = useState<string | null>(null)
 
   const {
     scenarios,
@@ -84,9 +86,17 @@ export default function App() {
     scenarios.find(s => s.id === selectedScenario) ||
     null
 
+  // Refs to hold WebRTC functions to avoid closure issues
+  const setupWebRTCRef = useRef<((iceServers: any, username?: string, password?: string) => Promise<void>) | null>(null)
+  const handleAnswerRef = useRef<((msg: any) => Promise<void>) | null>(null)
+
   const handleWebRTCMessage = useCallback((msg: any) => {
+    console.log('WebRTC message received:', msg.type, msg)
+    
     if (msg.type === 'session.updated') {
       const session = msg.session
+      console.log('Session updated, avatar config:', session?.avatar)
+      
       const servers =
         session?.avatar?.ice_servers ||
         session?.rtc?.ice_servers ||
@@ -102,20 +112,37 @@ export default function App() {
         session?.rtc?.ice_credential ||
         session?.ice_credential
 
-      if (servers) {
-        setupWebRTC(servers, username, credential)
+      if (servers && setupWebRTCRef.current) {
+        console.log('Setting up WebRTC with ICE servers:', servers)
+        setupWebRTCRef.current(servers, username, credential)
+      } else if (!servers) {
+        console.warn('No ICE servers found in session.updated message')
+      }
+    } else if (msg.type === 'session.avatar.connected') {
+      // Handle avatar connected response with server SDP
+      console.log('Avatar connected, handling SDP answer')
+      setAvatarReady(true)
+      if (handleAnswerRef.current) {
+        handleAnswerRef.current(msg)
       }
     } else if (
       (msg.server_sdp || msg.sdp || msg.answer) &&
       msg.type !== 'session.update'
     ) {
-      handleAnswer(msg)
+      console.log('Received SDP answer:', msg.type)
+      setAvatarReady(true)
+      if (handleAnswerRef.current) {
+        handleAnswerRef.current(msg)
+      }
     }
   }, [])
 
+  // Use currentAgent if set, otherwise use preloadAgent for avatar initialization
+  const activeAgent = currentAgent || preloadAgent
+
   const { connected, messages, send, clearMessages, getRecordings } =
     useRealtime({
-      agentId: currentAgent,
+      agentId: activeAgent,
       onMessage: handleWebRTCMessage,
       onAudioDelta: playAudio,
     })
@@ -128,6 +155,35 @@ export default function App() {
   )
 
   const { setupWebRTC, handleAnswer, videoRef } = useWebRTC(sendOffer)
+  
+  // Update refs so handleWebRTCMessage can access them
+  setupWebRTCRef.current = setupWebRTC
+  handleAnswerRef.current = handleAnswer
+
+  // Preload avatar on page load - create a default agent to initialize the avatar
+  useEffect(() => {
+    const preloadAvatar = async () => {
+      if (preloadAgent || currentAgent) return // Already loaded
+      
+      try {
+        console.log('Preloading avatar...')
+        // Create a default agent with first scenario to initialize avatar
+        const { agent_id } = await api.createAgent('scenario1', {
+          character: 'lisa',
+          style: 'casual-sitting',
+          is_photo_avatar: false
+        })
+        setPreloadAgent(agent_id)
+        console.log('Avatar preload agent created:', agent_id)
+      } catch (error) {
+        console.error('Failed to preload avatar:', error)
+      }
+    }
+    
+    // Small delay to let the WebSocket connect first
+    const timer = setTimeout(preloadAvatar, 500)
+    return () => clearTimeout(timer)
+  }, [preloadAgent, currentAgent])
 
   const sendAudioChunk = useCallback(
     (base64: string) => {

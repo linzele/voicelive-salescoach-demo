@@ -11,6 +11,12 @@ export function useWebRTC(onSendOffer: (sdp: string) => void) {
 
   const setupWebRTC = useCallback(
     async (iceServers: any, username?: string, password?: string) => {
+      // Close existing connection if any
+      if (pcRef.current) {
+        pcRef.current.close()
+        pcRef.current = null
+      }
+
       let servers = Array.isArray(iceServers)
         ? iceServers
         : [{ urls: iceServers }]
@@ -23,6 +29,8 @@ export function useWebRTC(onSendOffer: (sdp: string) => void) {
         }))
       }
 
+      console.log('Creating RTCPeerConnection with servers:', servers)
+
       const pc = new RTCPeerConnection({
         iceServers: servers,
         bundlePolicy: 'max-bundle',
@@ -30,6 +38,7 @@ export function useWebRTC(onSendOffer: (sdp: string) => void) {
 
       pc.onicecandidate = e => {
         if (!e.candidate && pc.localDescription) {
+          console.log('ICE gathering complete, sending offer')
           const sdp = btoa(
             JSON.stringify({
               type: 'offer',
@@ -40,11 +49,26 @@ export function useWebRTC(onSendOffer: (sdp: string) => void) {
         }
       }
 
+      pc.oniceconnectionstatechange = () => {
+        console.log('ICE connection state:', pc.iceConnectionState)
+      }
+
+      pc.onconnectionstatechange = () => {
+        console.log('Connection state:', pc.connectionState)
+      }
+
       pc.ontrack = e => {
+        console.log('Received track:', e.track.kind, e.streams)
         if (e.track.kind === 'video' && videoRef.current) {
+          console.log('Setting video source')
           videoRef.current.srcObject = e.streams[0]
-          videoRef.current.play()
+          videoRef.current.play().catch(err => {
+            console.warn('Video autoplay failed:', err)
+          })
         } else if (e.track.kind === 'audio') {
+          console.log('Received audio track for lip sync')
+          // Audio is handled separately via WebSocket for the actual playback
+          // The WebRTC audio is for avatar lip sync
           const audio = document.createElement('audio')
           audio.srcObject = e.streams[0]
           audio.autoplay = true
@@ -65,15 +89,34 @@ export function useWebRTC(onSendOffer: (sdp: string) => void) {
   )
 
   const handleAnswer = useCallback(async (msg: any) => {
-    if (!pcRef.current || pcRef.current.signalingState !== 'have-local-offer')
+    if (!pcRef.current) {
+      console.warn('No peer connection when handling answer')
       return
+    }
+    if (pcRef.current.signalingState !== 'have-local-offer') {
+      console.warn('Invalid signaling state for answer:', pcRef.current.signalingState)
+      return
+    }
 
-    const sdp = msg.server_sdp
-      ? JSON.parse(atob(msg.server_sdp)).sdp
-      : msg.sdp || msg.answer
+    let sdp: string | undefined
+    
+    if (msg.server_sdp) {
+      try {
+        const parsed = JSON.parse(atob(msg.server_sdp))
+        sdp = parsed.sdp
+      } catch (e) {
+        console.error('Failed to parse server_sdp:', e)
+      }
+    } else {
+      sdp = msg.sdp || msg.answer
+    }
 
     if (sdp) {
+      console.log('Setting remote description (answer)')
       await pcRef.current.setRemoteDescription({ type: 'answer', sdp })
+      console.log('Remote description set successfully')
+    } else {
+      console.warn('No SDP found in answer message:', msg)
     }
   }, [])
 

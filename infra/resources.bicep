@@ -55,6 +55,7 @@ resource aiFoundryResource 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
   properties: {
     customSubDomainName: 'aifoundry-voicelab-${resourceToken}'
     publicNetworkAccess: 'Enabled'
+    disableLocalAuth: false
   }
 
   @batchSize(1)
@@ -89,6 +90,7 @@ resource speechService 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
   properties: {
     customSubDomainName: 'speech-voicelab-${resourceToken}'
     publicNetworkAccess: 'Enabled'
+    disableLocalAuth: false
   }
 }
 

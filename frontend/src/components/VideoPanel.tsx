@@ -37,7 +37,13 @@ export function VideoPanel({ videoRef }: Props) {
   return (
     <Card className={styles.card}>
       <div className={styles.videoContainer}>
-        <video ref={videoRef} className={styles.video} autoPlay playsInline />
+        <video 
+          ref={videoRef} 
+          className={styles.video} 
+          autoPlay 
+          playsInline 
+          muted={false}
+        />
       </div>
     </Card>
   )

@@ -19,6 +19,7 @@ from azure.ai.voicelive.aio import (
 )
 from azure.ai.voicelive.models import (
     AudioEchoCancellation,
+    AudioInputTranscriptionOptions,
     AudioNoiseReduction,
     AvatarConfig,
     AzureSemanticVad,
@@ -46,6 +47,8 @@ DEFAULT_AVATAR_CHARACTER = "lisa"
 DEFAULT_AVATAR_STYLE = "casual-sitting"
 DEFAULT_VOICE_NAME = "en-US-Ava:DragonHDLatestNeural"
 DEFAULT_VOICE_TYPE = "azure-standard"
+DEFAULT_TRANSCRIPTION_MODEL = "gpt-4o-transcribe"  # Better accuracy than azure-speech
+DEFAULT_TRANSCRIPTION_LANGUAGE = "en-US"
 
 # Message types
 SESSION_UPDATE_TYPE = "session.update"
@@ -220,11 +223,29 @@ class VoiceProxyHandler:
         agent_config: Optional[Dict[str, Any]],
     ) -> RequestSession:
         """Create the RequestSession with all configuration."""
+        # Get transcription settings from config or use defaults
+        transcription_model = config.get("azure_input_transcription_model", DEFAULT_TRANSCRIPTION_MODEL)
+        transcription_language = config.get("azure_input_transcription_language", DEFAULT_TRANSCRIPTION_LANGUAGE)
+        
+        # Use gpt-4o-transcribe for better accuracy if azure-speech is specified
+        # gpt-4o-transcribe provides better real-time transcription quality
+        if transcription_model == "azure-speech":
+            transcription_model = "gpt-4o-transcribe"
+        
+        logger.info(f"Using transcription model: {transcription_model}, language: {transcription_language}")
+        
+        # Build input audio transcription configuration
+        input_audio_transcription = AudioInputTranscriptionOptions(
+            model=transcription_model,
+            language=transcription_language,
+        )
+        
         session = RequestSession(
             modalities=[Modality.TEXT, Modality.AUDIO, Modality.AVATAR],
             turn_detection=AzureSemanticVad(type=DEFAULT_TURN_DETECTION_TYPE),
             input_audio_noise_reduction=AudioNoiseReduction(type=DEFAULT_NOISE_REDUCTION_TYPE),
             input_audio_echo_cancellation=AudioEchoCancellation(type=DEFAULT_ECHO_CANCELLATION_TYPE),
+            input_audio_transcription=input_audio_transcription,
             voice=AzureStandardVoice(name=voice_name, type=voice_type),
             avatar=avatar_config_value,
         )
