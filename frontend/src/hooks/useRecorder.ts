@@ -126,6 +126,8 @@ export function useRecorder(onAudioChunk: (base64: string) => void) {
   return {
     recording,
     toggleRecording,
+    startRecording,
+    stopRecording,
     getAudioRecording,
   }
 }
